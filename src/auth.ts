@@ -127,12 +127,24 @@ function abortReason(signal: AbortSignal): unknown {
   );
 }
 
+export function throwIfAborted(signal?: AbortSignal | null): void {
+  if (signal?.aborted) throw signal.reason === undefined ? abortReason(signal) : signal.reason;
+}
+
+export function timeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(new DOMException("The operation timed out", "TimeoutError")), ms);
+  return controller.signal;
+}
+
 type AbortLink = { source: AbortSignal; listener: () => void };
 const combinedControllers = new WeakMap<AbortSignal, AbortController>();
 function removeAbortLinks(links: AbortLink[]): void {
   for (const { source, listener } of links) source.removeEventListener("abort", listener);
 }
-const combinedCleanup = new FinalizationRegistry(removeAbortLinks);
+const combinedCleanup = typeof FinalizationRegistry === "function" && typeof WeakRef === "function"
+  ? new FinalizationRegistry(removeAbortLinks) : undefined;
 
 function forwardAbort(output: WeakRef<AbortSignal>, source: AbortSignal): () => void {
   return () => {
@@ -155,17 +167,17 @@ export function anySignal(signals: AbortSignal[]): AbortSignal {
   // A returned Response can retain this signal after fetch resolves. Weak links
   // preserve body cancellation without retaining completed requests until logout.
   combinedControllers.set(output, controller);
-  const reference = new WeakRef(output);
+  const reference = combinedCleanup ? new WeakRef(output) : undefined;
   const links = Array.from(new Set(signals), source => ({
-    source, listener: forwardAbort(reference, source),
+    source, listener: reference ? forwardAbort(reference, source) : () => controller.abort(source.reason),
   }));
   for (const { source, listener } of links) source.addEventListener("abort", listener, { once: true });
   output.addEventListener("abort", () => {
     removeAbortLinks(links);
-    combinedCleanup.unregister(output);
+    combinedCleanup?.unregister(output);
     combinedControllers.delete(output);
   }, { once: true });
-  combinedCleanup.register(output, links, output);
+  combinedCleanup?.register(output, links, output);
   return output;
 }
 /** Cancelling a waiter never cancels a shared refresh or credential save. */

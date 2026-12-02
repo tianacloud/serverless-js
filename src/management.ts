@@ -1,3 +1,4 @@
+import { throwIfAborted } from "./auth.js";
 import { TianaAuthError, waitFor, type TianaAuthProvider } from './auth.js';
 import { createRequestId } from './diagnostics.js';
 import type {
@@ -85,7 +86,7 @@ export function createTianaClient(options: TianaClientOptions) {
     return work;
   }
   async function request<T>(method: string, path: string, input?: unknown, opts: ManagementOptions = {}, revision?: string, binding?: {epoch: number; sessionId: string}): Promise<ManagementResult<T>> {
-    opts.signal?.throwIfAborted();
+    throwIfAborted(opts.signal);
     const requestedEpoch = epoch;
     const initial = await waitFor(getCredential(), opts.signal);
     checkEpoch(requestedEpoch);
@@ -99,7 +100,7 @@ export function createTianaClient(options: TianaClientOptions) {
     const body = input === undefined ? undefined : JSON.stringify(input);
     async function send(auth: TianaCredential) {
       checkEpoch(started);
-      opts.signal?.throwIfAborted();
+      throwIfAborted(opts.signal);
       const headers = new Headers({ Authorization: `Bearer ${auth.accessToken}`, 'X-Request-ID': requestId });
       if (body !== undefined) headers.set('Content-Type', 'application/json');
       if (revision !== undefined) headers.set('If-Match', revision);
@@ -151,7 +152,7 @@ export function createTianaClient(options: TianaClientOptions) {
   return {
     clearSession,
     async session(opts: ManagementOptions = {}) {
-      opts.signal?.throwIfAborted();
+      throwIfAborted(opts.signal);
       const requestedEpoch = epoch;
       const auth = await waitFor(getCredential(), opts.signal);
       if (!auth) return { connected: false as const, session: null };
@@ -189,7 +190,7 @@ export function createTianaClient(options: TianaClientOptions) {
     },
     connections: {
       async get(target: ConnectionTarget, opts: ManagementOptions = {}): Promise<TianaConnection> {
-        opts.signal?.throwIfAborted();
+        throwIfAborted(opts.signal);
         const requestedEpoch = epoch;
         const auth = await waitFor(getCredential(), opts.signal);
         checkEpoch(requestedEpoch);
@@ -202,7 +203,7 @@ export function createTianaClient(options: TianaClientOptions) {
           instanceId: initial.instance_id, branchId: initial.branch_id, endpointId: initial.endpoint_id,
           origin: initial.origin, engine: initial.engine,
           auth: { async getAccessToken(wait = {}) {
-            wait.signal?.throwIfAborted();
+            throwIfAborted(wait.signal);
             checkEpoch(started);
             const value = await waitFor(grant(fixedTarget, auth.sessionId, started), wait.signal);
             checkEpoch(started);

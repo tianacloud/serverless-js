@@ -1,3 +1,4 @@
+import { throwIfAborted } from "./auth.js";
 import type { TianaFetch } from "./index.js";
 
 export interface VaultEntry { readonly key: string; readonly version: string }
@@ -55,9 +56,9 @@ export function createTianaVault(options: {instanceId: string; origin: string; f
   }
   return Object.freeze({
     async Get(key: string, signer: VaultSigner, signal?: AbortSignal) {
-      signal?.throwIfAborted();
+      throwIfAborted(signal);
       const headers = await signer(options.instanceId, key, Math.floor(Date.now() / 1000));
-      signal?.throwIfAborted();
+      throwIfAborted(signal);
       return call<VaultSecret>("GET", path(key), undefined, headers, signal);
     },
     Set: (key: string, value: string, signal?: AbortSignal) => call<VaultSetResult>("PUT", path(key), JSON.stringify({value}), new Headers({"Content-Type":"application/json"}), signal),

@@ -1,4 +1,4 @@
-import { anySignal, waitFor } from "./auth.js";
+import { anySignal, throwIfAborted, timeoutSignal, waitFor } from "./auth.js";
 
 export interface TianaFunctionConnection {
   readonly instance_id: string;
@@ -41,7 +41,7 @@ export function createTianaFunctions(options: TianaFunctionsOptions): TianaFunct
   const pending = new Map<string, Promise<TianaFunctionConnection>>();
 
   function active(): void {
-    lifetime.signal.throwIfAborted();
+    throwIfAborted(lifetime.signal);
   }
   function usable(value: TianaFunctionConnection): boolean {
     return value.expires_at * 1000 > Date.now();
@@ -66,9 +66,9 @@ export function createTianaFunctions(options: TianaFunctionsOptions): TianaFunct
     let current = pending.get(instanceId);
     if (!current) {
       // The existing browser management wait is bounded independently of callers.
-      const signal = anySignal([lifetime.signal, AbortSignal.timeout(15000)]);
+      const signal = anySignal([lifetime.signal, timeoutSignal(15000)]);
       current = Promise.resolve().then(async () => {
-        signal.throwIfAborted();
+        throwIfAborted(signal);
         const value = validate(instanceId, await waitFor(options.connection(instanceId, { signal }), signal));
         active();
         credentials.set(instanceId, value);
@@ -84,9 +84,9 @@ export function createTianaFunctions(options: TianaFunctionsOptions): TianaFunct
       active();
       const signal = init.signal
         ? anySignal([lifetime.signal, init.signal]) : lifetime.signal;
-      signal.throwIfAborted();
+      throwIfAborted(signal);
       const credential = await waitFor(connection(instanceId), signal);
-      signal.throwIfAborted();
+      throwIfAborted(signal);
       if (!usable(credential)) {
         credentials.delete(instanceId);
         throw new Error("Function credential expired before dispatch");
@@ -109,9 +109,9 @@ export function createTianaFunctions(options: TianaFunctionsOptions): TianaFunct
       active();
       const signal = options.signal
         ? anySignal([lifetime.signal, options.signal]) : lifetime.signal;
-      signal.throwIfAborted();
+      throwIfAborted(signal);
       const credential = await waitFor(connection(instanceId), signal);
-      signal.throwIfAborted();
+      throwIfAborted(signal);
       if (!usable(credential)) {
         credentials.delete(instanceId);
         throw new Error("Function credential expired before dispatch");

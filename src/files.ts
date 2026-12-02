@@ -1,4 +1,5 @@
-import { anySignal, waitFor, type TianaAuthProvider } from "./auth.js";
+import { randomUUID } from "./diagnostics.js";
+import { anySignal, throwIfAborted, timeoutSignal, waitFor, type TianaAuthProvider } from "./auth.js";
 
 export interface TianaFile {
   readonly path: string;
@@ -128,7 +129,7 @@ export function createTianaFiles(options: TianaFilesOptions): TianaFiles {
 
   async function api<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
     const scopedSignal = signalFor(signal);
-    scopedSignal.throwIfAborted();
+    throwIfAborted(scopedSignal);
     const headers = new Headers();
     if (body !== undefined) headers.set("content-type", "application/json");
     if (options.auth) headers.set("authorization", `Bearer ${await options.auth.getAccessToken({ signal: scopedSignal })}`);
@@ -138,12 +139,12 @@ export function createTianaFiles(options: TianaFilesOptions): TianaFiles {
     return response.status === 204 ? undefined as T : await response.json() as T;
   }
   function grant(force = false): Promise<TianaFileGrant> {
-    lifetime.signal.throwIfAborted();
+    throwIfAborted(lifetime.signal);
     if (installing) return installing;
     if (!force && cached && cached.expires_at * 1000 > Date.now() + 30_000) return Promise.resolve(cached);
     const started = generation;
     installing = (async () => {
-      const timeout = anySignal([lifetime.signal, AbortSignal.timeout(30_000)]);
+      const timeout = anySignal([lifetime.signal, timeoutSignal(30_000)]);
       const next = await api<TianaFileGrant>("/read-grant", "POST", { ...(options.origin ? { origin: options.origin } : {}) }, timeout);
       if (browser) {
         const response = await fetchImpl(next.session_url, { method: "POST", headers: { authorization: `Bearer ${next.token}` }, credentials: "include", redirect: "error", cache: "no-store", signal: timeout });
@@ -187,11 +188,11 @@ export function createTianaFiles(options: TianaFilesOptions): TianaFiles {
     const data = new FormData();
     for (const [name, value] of Object.entries(form.fields)) data.append(name, value);
     // OSS checks the multipart file Content-Type against the signed form value.
-    data.append("file", new Blob([blob], { type: form.fields["Content-Type"] ?? "application/octet-stream" }), path.split("/").at(-1)!);
+    data.append("file", new Blob([blob], { type: form.fields["Content-Type"] ?? "application/octet-stream" }), path.slice(path.lastIndexOf("/") + 1));
     const signal = signalFor(opt.signal);
     if (opt.onProgress && typeof XMLHttpRequest !== "undefined") {
       await new Promise<void>((resolve, reject) => {
-        signal.throwIfAborted();
+        throwIfAborted(signal);
         const xhr = new XMLHttpRequest();
         const abort = () => xhr.abort();
         const done = () => signal.removeEventListener("abort", abort);
@@ -218,7 +219,7 @@ export function createTianaFiles(options: TianaFilesOptions): TianaFiles {
     get: content,
     async put(path, blob, opt = {}) {
       relativePath(path);
-      const prepared = await api<TianaFileUpload>("/uploads", "POST", { path, size: blob.size, content_type: blob.type || "application/octet-stream", request_id: opt.requestId ?? crypto.randomUUID(), overwrite: opt.overwrite ?? false }, opt.signal);
+      const prepared = await api<TianaFileUpload>("/uploads", "POST", { path, size: blob.size, content_type: blob.type || "application/octet-stream", request_id: opt.requestId ?? randomUUID(), overwrite: opt.overwrite ?? false }, opt.signal);
       opt.onPrepared?.(prepared);
       if (prepared.completed) return prepared;
       if (!prepared.form) throw new TianaFileError("FILE_UPLOAD_NOT_READY", 409, prepared.id);
@@ -236,7 +237,7 @@ export function createTianaFiles(options: TianaFilesOptions): TianaFiles {
     uploadStatus: (id, opt = {}) => api(`/uploads/${encodeURIComponent(id)}`, "GET", undefined, opt.signal),
     completeUpload: (id, opt = {}) => api(`/uploads/${encodeURIComponent(id)}/complete`, "POST", {}, opt.signal),
     cancelUpload: (id, opt = {}) => api(`/uploads/${encodeURIComponent(id)}/cancel`, "POST", {}, opt.signal),
-    async delete(path, opt = {}) { await api(`/object?path=${encodeURIComponent(relativePath(path))}`, "DELETE", { request_id: opt.requestId ?? crypto.randomUUID() }, opt.signal); },
+    async delete(path, opt = {}) { await api(`/object?path=${encodeURIComponent(relativePath(path))}`, "DELETE", { request_id: opt.requestId ?? randomUUID() }, opt.signal); },
     async bindImage(image, path, opt = {}) {
       let removed = false;
       let checked = false;
@@ -258,7 +259,7 @@ export function createTianaFiles(options: TianaFilesOptions): TianaFiles {
       const previous = installedCookie;
       installedCookie = undefined;
       if (browser && previous) {
-        const response = await fetchImpl(previous.session_url, { method: "DELETE", headers: { authorization: `Bearer ${previous.token}` }, credentials: "include", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10_000) });
+        const response = await fetchImpl(previous.session_url, { method: "DELETE", headers: { authorization: `Bearer ${previous.token}` }, credentials: "include", redirect: "error", cache: "no-store", signal: timeoutSignal(10_000) });
         await requireOK(response);
       }
     },

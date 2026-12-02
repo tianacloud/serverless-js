@@ -1,7 +1,7 @@
 import { diagnostics, createRequestId, type TianaDiagnostic } from "./diagnostics.js";
-export { diagnosisOf, type TianaDiagnostic } from "./diagnostics.js";
+export { diagnosisOf, randomUUID, type TianaDiagnostic } from "./diagnostics.js";
 import { waitFor, TianaAuthError, type TianaAuthProvider } from "./auth.js";
-export { createTianaSessionAuth, TianaAuthError } from "./auth.js";
+export { anySignal, timeoutSignal, throwIfAborted, createTianaSessionAuth, TianaAuthError } from "./auth.js";
 export type {
   TianaAuthProvider,
   TianaSessionAuthOptions,

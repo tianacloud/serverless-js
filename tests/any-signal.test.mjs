@@ -58,3 +58,16 @@ test('native fetch body remains cancellable after response headers', async () =>
     reader.releaseLock();
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
+
+test("combined signals work without weak references or native any", async t => {
+  for (const [owner, key] of [[globalThis,"FinalizationRegistry"],[globalThis,"WeakRef"],[AbortSignal,"any"]]) {
+    const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+    Reflect.deleteProperty(owner, key);
+    t.after(() => { if (descriptor) Object.defineProperty(owner, key, descriptor); });
+  }
+  const legacy = await import("../dist/auth.js?no-weak-links");
+  const a = new AbortController(), b = new AbortController();
+  const signal = legacy.anySignal([a.signal,b.signal]);
+  b.abort("stop");
+  assert.equal(signal.reason, "stop");
+});
